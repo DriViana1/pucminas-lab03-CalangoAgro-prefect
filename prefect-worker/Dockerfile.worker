@@ -1,0 +1,17 @@
+# Dockerfile para Prefect Worker
+# Cria a imagem do Prefect worker com base na imagem oficial do Prefect.
+# Objetivo: Permitir a execução de tarefas do Prefect em um ambiente isolado.
+# Versão da imagem WORKER e SCHEDULER: 3.7.6
+
+FROM prefecthq/prefect:3.7.6-python3.12
+
+WORKDIR /opt/prefect
+
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY flows/ ./flows/
+COPY deploy.py .
+
+CMD ["prefect", "worker", "start", "--pool", "lab_05"]

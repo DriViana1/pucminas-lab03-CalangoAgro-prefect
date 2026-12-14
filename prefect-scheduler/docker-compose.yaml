@@ -1,0 +1,102 @@
+# ================================================================================
+# PREFECT SCHEDULER - DOCKER COMPOSE
+# Orquestração de dados com Prefect
+# Server + UI + API + Postgres
+# ================================================================================
+
+services:
+  # Postgres Database
+  # Banco de metadados de Prefect
+  # Credenciais de acesso definidas no arquivo .env
+  postgres:
+    image: postgres:16-alpine
+    container_name: prefect-postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - prefect_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+
+  prefect-server:
+  # Prefect Server
+  # API + UI + scheduler
+  # Orquestra os deployments, agendamentos e estados de execução dos fluxos
+    image: prefecthq/prefect:3.7.6-python3.12
+    container_name: prefect-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+      PREFECT_SERVER_API_HOST: "0.0.0.0"
+      PREFECT_UI_API_URL: "http://localhost:4200/api"
+    command: prefect server start --host 0.0.0.0
+    ports:
+      - "4200:4200"  
+    healthcheck:
+      test: ["CMD","python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - default
+
+  prefect-init:
+    image: prefecthq/prefect:3.7.6-python3.12
+    container_name: prefect-init
+    restart: "no"
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+    environment:
+      PREFECT_API_URL: "http://prefect-server:4200/api"
+    command: >
+      bash -c "
+        prefect work-pool create --name lab_05 --type process --overwrite ||
+        echo 'pool já existe, seguindo'
+        "
+
+  # Armazenar resultados de tarefas e artefatos de fluxo
+  minio-permissions:
+    image: alpine:latest
+    user: root
+    command: sh -c "chown -R 65532:65532 /data && chmod -R u+rwX /data"
+    volumes:
+      - minio-data:/data
+  minio:
+    image: chainguard/minio:latest
+    container_name: minio
+    depends_on:
+      minio-permissions:
+        condition: service_completed_successfully
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - default
+
+
+volumes:
+  prefect_postgres:  
+  minio-data:  
+
+networks:
+  default:
+    name: prefect-network
+  

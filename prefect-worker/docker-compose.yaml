@@ -1,0 +1,46 @@
+# ================================================================================
+# PREFECT WORKER - DOCKER COMPOSE
+# Execução de tarefas com Prefect
+# Worker + Pool
+# ================================================================================
+
+name: prefect-worker
+
+services:
+  prefect-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    env_file:
+      - ../prefect-scheduler/.env
+    volumes:
+      - ./flows:/opt/prefect/flows
+      - ./data:/opt/prefect/data
+    environment:
+      PREFECT_API_URL: "http://prefect-server:4200/api"
+      MINIO_ENDPOINT: "http://minio:9000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Registra os deployments (coleta e indenização) uma única vez e encerra.
+  # Usa a mesma imagem do worker, que já contém deploy.py e os flows.
+  worker-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: "no"
+    depends_on:
+      - prefect-worker
+    env_file:
+      - ../prefect-scheduler/.env
+    environment:
+      PREFECT_API_URL: "http://prefect-server:4200/api"
+      MINIO_ENDPOINT: "http://minio:9000"
+    command: ["python", "deploy.py"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  default:
+    name: prefect-network
